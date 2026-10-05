@@ -1,5 +1,9 @@
 """
 Bloque 1 - Data cleaning and processing (World Cup 2026)
+
+Reads the raw CSV files in data/, builds three DataFrames (partidos, eventos,
+jugadores) with only the columns required by the assignment, cleans and
+imputes them, and exports them to Excel.
 """
 import pandas as pd
 import numpy as np
@@ -9,6 +13,7 @@ from pathlib import Path
 # Folder that contains this script + "data" -> works on any computer
 DATA_DIR = Path(__file__).parent / "data"
 
+# Wider console output so printed tables are not cut
 pd.set_option("display.width", 200)
 pd.set_option("display.max_columns", 30)
 
@@ -32,6 +37,7 @@ squads_raw = pd.read_csv(DATA_DIR / "2026squads_and_players.csv", sep=";", encod
 stats_raw = pd.read_csv(DATA_DIR / "2026player_stats.csv", sep=";", encoding="utf-8-sig")
 register_raw = pd.read_csv(DATA_DIR / "2026match_register.csv", sep=";", encoding="utf-8-sig")
 
+# Group the raw tables so they can be explored in a loop
 raw_datasets = {
     "matches": matches_raw,
     "stages": stages_raw,
@@ -60,33 +66,63 @@ def explore(df, name):
 for name, df in raw_datasets.items():
     explore(df, name)
 
+# =============================================================
 # 2-3) BUILD DATAFRAMES
+# =============================================================
+
+# -------------------------------------------------------------
+# Clean the lookup tables BEFORE merging
+# -------------------------------------------------------------
+# If a lookup table has duplicated rows, every merge with it would
+# duplicate the matches too, so they are cleaned first.
+
+# 6 matches appear twice -> keep the 104 real matches
 matches_raw = matches_raw.drop_duplicates()
+# Duplicated stages + trailing spaces ("Quarter-finals ")
 stages_raw = stages_raw.drop_duplicates()
 stages_raw["stage_name"] = stages_raw["stage_name"].str.strip()
+# Duplicated venues + inconsistent country codes ("usa" vs "USA")
 venues_raw = venues_raw.drop_duplicates()
 venues_raw['country'] = venues_raw['country'].str.upper()
+# Rows without team_id are fake teams (Tibet, Real Madrid...) -> 48 real teams
 teams_raw = teams_raw.dropna(subset=['team_id']).drop_duplicates()
+# Duplicated referees + repeated column "referee_id.1"
 referees_raw = referees_raw.drop_duplicates().drop(columns=['referee_id.1'])
 print(len(matches_raw), len(teams_raw))   # should be 104 and 48
 
+# -------------------------------------------------------------
+# PARTIDOS
+# -------------------------------------------------------------
+# matches_raw only contains ids (stage, venue, referee, teams), so each id
+# is replaced by its name by merging with the corresponding lookup table.
+
+# Round name (Group Stage, Round of 32...)
 partidos = matches_raw.merge(stages_raw[["stage_id", "stage_name"]], on="stage_id", how="left")
+# Stadium, city and country
 partidos = partidos.merge(venues_raw[["venue_id", "stadium_name", "city", "country"]], on="venue_id", how="left")
+# Referee name
 partidos = partidos.merge(referees_raw[["referee_id","name"]],on="referee_id", how="left")
+# Team names: merged twice (home and away). Each time the name is renamed
+# and the helper team_id column dropped, to avoid team_name_x / team_name_y
 partidos = partidos.merge(teams_raw[["team_id","team_name"]],left_on="home_team_id", right_on="team_id", how="left")
 partidos = partidos.rename(columns={"team_name":"seleccion_local"}).drop(columns=["team_id"])
 partidos = partidos.merge(teams_raw[["team_id","team_name"]],left_on="away_team_id",right_on="team_id",how="left")
 partidos = partidos.rename(columns={"team_name":"seleccion_visitante"}).drop(columns=["team_id"])
 
 def prorroga(resultado):
+    """Return "SI" if the match went to extra time (AET or penalties), "NO" otherwise."""
     if resultado == "AET" or resultado == "Penalties":
         return "SI"
     else:
         return "NO"
 partidos["prorroga"] = partidos["result_type"].apply(prorroga)
 
+# Penalty shootout scores come multiplied by 10 (20, 30, 40) -> divide by 10.
+# Matches without a shootout are NaN -> 0, as required ("0 si no aplica")
 partidos["home_penalty_score"] = partidos["home_penalty_score"].apply(lambda x: x/10).fillna(0).astype(int)
 partidos["away_penalty_score"] = (partidos["away_penalty_score"]/10).fillna(0).astype(int)
+
+# Rename to the column names required by the assignment
 partidos = partidos.rename(columns={
     "match_id":"index_partido",
     "date":"fecha_partido",
@@ -100,10 +136,13 @@ partidos = partidos.rename(columns={
     "away_penalty_score":"penalty_visitante",
     "name":"arbitro_partido"
 })
+# index_partido as index + keep only the 13 required columns, in order
 partidos = partidos.set_index("index_partido")
 partidos = partidos[["fecha_partido", "ronda","estadio","ciudad_partido","pais_partido","seleccion_local",
                     "seleccion_visitante","marcador_local","marcador_visitante","prorroga",
                     "penalty_local","penalty_visitante","arbitro_partido"]] 
 
+# Check: should be (104, 13). fecha_partido is still mixed -> fixed in step 6
 print(partidos.shape)
 print(partidos.head())
+
