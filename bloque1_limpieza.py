@@ -146,3 +146,99 @@ partidos = partidos[["fecha_partido", "ronda","estadio","ciudad_partido","pais_p
 print(partidos.shape)
 print(partidos.head())
 
+# -------------------------------------------------------------
+# Fix player names (used as key in eventos and as index in jugadores)
+# -------------------------------------------------------------
+# Fix player names: "Mc" and repeated footbal player names
+# 7 players appear truncated as "Mc" in squads. stats_raw has the full name
+# and both files list the players in the same order (same player_id per row)
+mc = squads_raw["player_name"] == "Mc"
+squads_raw.loc[mc,"player_name"] = stats_raw.loc[mc,"player_name"]
+
+# Add the national team name to each player (needed for seleccion_evento
+# and seleccion_nacional)
+squads_raw = squads_raw.merge(teams_raw[["team_id", "team_name"]],on="team_id",how="left")
+# Two different players are called "Ali Ahmed" (Canada and Saudi Arabia).
+# Since nombre_jugador must be a unique index, the team is appended:
+# "Ali Ahmed (Canada)". This is done AFTER fixing "Mc" so those 7 rows
+# are not detected as duplicates.
+mask_duplicated_players = squads_raw["player_name"].duplicated(keep=False)
+squads_raw.loc[mask_duplicated_players, "player_name"] = (
+    squads_raw.loc[mask_duplicated_players, "player_name"]
+    + " (" + squads_raw.loc[mask_duplicated_players, "team_name"] + ")"
+)
+print(squads_raw[squads_raw["player_name"].str.contains("Ali Ahmed")][["player_name", "team_name"]])
+
+# -------------------------------------------------------------
+# EVENTOS
+# -------------------------------------------------------------
+# register_raw only has player_id -> merge with squads to get the player name
+# and his national team. The team is taken from the PLAYER and not from the
+# register's team_id, because in own goals that team_id is the rival's.
+eventos = register_raw.merge(squads_raw[["player_id","player_name","team_name"]],on="player_id",how="left")
+# Rename to the column names required by the assignment
+eventos = eventos.rename(columns={
+    "event_id": "index_evento",
+    "minute": "minuto_evento",
+    "match_id": "index_partido",
+    "player_name": "nombre_jugador",
+    "event_type": "tipo_evento",
+    "team_name": "seleccion_evento",
+})
+# index_evento as index + keep only the 5 required columns, in order
+eventos = eventos.set_index("index_evento")
+eventos = eventos[["minuto_evento", "index_partido", "nombre_jugador",
+                    "tipo_evento", "seleccion_evento"]]
+
+# Check: (864, 5) before cleaning. Empty rows, impossible minutes and
+# duplicates are still here -> treated in the cleaning steps (4-5)
+print(eventos.shape)    # (864, 5)
+print(eventos.head())
+
+# -------------------------------------------------------------
+# JUGADORES
+# -------------------------------------------------------------
+# Personal data comes from squads_raw (names already fixed, team, club,
+# caps, position, market value). Tournament stats come from stats_raw.
+# From stats_raw we do NOT take:
+#   - player_name -> corrupted encoding ("JosŽ")
+#   - position    -> already in squads (would create position_x / position_y)
+#   - matches_started, shots_on_target, penalty_goals, own_goals,
+#     clean_sheets, "Unnamed: 18" -> not required by the assignment
+jugadores =squads_raw["player_id", "player_name", "team_name", 
+                       "club_team", "caps", "position", "market_value_eur"].merge(
+    stats_raw[["player_id", "matches_played", "minutes_played", "goals", "assists", "shots",
+    "yellow_cards", "red_cards", "saves", "goals_conceded", "average_rating"]],
+    on="player_id", how="left"
+    )
+# Rename to the column names required by the assignment
+jugadores = jugadores.rename(columns={
+    "player_name": "nombre_jugador",
+    "team_name": "seleccion_nacional",
+    "club_team": "club_jugador",
+    "caps": "partidos_seleccion",
+    "position": "posicion",
+    "market_value_eur": "valor_mercado",
+    "matches_played": "partidos_jugados",
+    "minutes_played": "minutos_jugados",
+    "goals": "goles",
+    "assists": "asistencias",
+    "shots": "tiros",
+    "yellow_cards": "tarjetas_amarillas",
+    "red_cards": "tarjetas_rojas",
+    "saves": "paradas",
+    "goals_conceded": "goles_concedidos",
+    "average_rating": "calificacion_media",
+})
+
+# nombre_jugador as index + keep only the 15 required columns, in order
+jugadores = jugadores.set_index("nombre_jugador")
+jugadores = jugadores[["seleccion_nacional", "club_jugador", "partidos_seleccion", "posicion",
+                       "valor_mercado", "partidos_jugados", "minutos_jugados", "goles",
+                       "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas",
+                       "paradas", "goles_concedidos", "calificacion_media"]]
+
+# Check: should be (1248, 15). Nulls in valor_mercado and calificacion_media
+# are imputed in step 7; nulls in stats are handled in the cleaning step
+print(jugadores.shape)
+print(jugadores.head())
