@@ -205,8 +205,8 @@ print(eventos.head())
 #   - position    -> already in squads (would create position_x / position_y)
 #   - matches_started, shots_on_target, penalty_goals, own_goals,
 #     clean_sheets, "Unnamed: 18" -> not required by the assignment
-jugadores =squads_raw["player_id", "player_name", "team_name", 
-                       "club_team", "caps", "position", "market_value_eur"].merge(
+jugadores =squads_raw[["player_id", "player_name", "team_name", 
+                       "club_team", "caps", "position", "market_value_eur"]].merge(
     stats_raw[["player_id", "matches_played", "minutes_played", "goals", "assists", "shots",
     "yellow_cards", "red_cards", "saves", "goals_conceded", "average_rating"]],
     on="player_id", how="left"
@@ -242,3 +242,41 @@ jugadores = jugadores[["seleccion_nacional", "club_jugador", "partidos_seleccion
 # are imputed in step 7; nulls in stats are handled in the cleaning step
 print(jugadores.shape)
 print(jugadores.head())
+
+# =============================================================
+# 4-5) CLEANING: DUPLICATES, NULLS AND ANOMALIES
+# =============================================================
+
+# -------------------------------------------------------------
+# EVENTOS
+# -------------------------------------------------------------
+# 15 empty rows (negative event_id, every other value NaN) -> no information, remove
+eventos = eventos.dropna(subset=["index_partido"])
+# 15 exact duplicates. duplicated() ignores the index, so index_evento is
+# turned back into a column first so it is also compared
+eventos = eventos.reset_index().drop_duplicates().set_index("index_evento")
+
+# Minutes > 121 are copies of existing events (e.g. Haaland 43' and 420') -> delete
+mask_too_high = eventos["minuto_evento"] > 121
+eventos = eventos[~mask_too_high]
+
+# Negative minutes: the event is real but the minute is wrong -> NaN, imputed later
+mask_negative = eventos["minuto_evento"] < 0
+eventos.loc[mask_negative, "minuto_evento"] = np.nan
+
+# Event type consistency: "Review VAR" and "VAR Review" are the same event -> unify
+eventos["tipo_evento"] = eventos["tipo_evento"].replace("Review VAR", "VAR Review")
+
+# Penalty shootout events are always recorded at minute 121 in this dataset.
+# The 5 without minute are set to 121 instead of being interpolated, since
+# interpolation would give them a regular-time minute
+eventos_mask_penalties1 = eventos["tipo_evento"].str.contains("Shootout")
+eventos_mask_penalties2 = eventos["minuto_evento"].isna()
+eventos.loc[eventos_mask_penalties1 & eventos_mask_penalties2,"minuto_evento"] = 121
+
+# Check: 829 events, unique index, minutes between 1 and 121.
+# The remaining 38 NaN minutes are imputed by interpolation in step 7
+print(eventos.shape)                 # (829, 5)
+print(eventos.index.is_unique)       # True -> no repeated index_evento
+print(eventos["tipo_evento"].value_counts())
+print(eventos["minuto_evento"].describe())   # min >= 1, max <= 121
