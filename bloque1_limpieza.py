@@ -59,3 +59,51 @@ def explore(df, name):
 
 for name, df in raw_datasets.items():
     explore(df, name)
+
+# 2-3) BUILD DATAFRAMES
+matches_raw = matches_raw.drop_duplicates()
+stages_raw = stages_raw.drop_duplicates()
+stages_raw["stage_name"] = stages_raw["stage_name"].str.strip()
+venues_raw = venues_raw.drop_duplicates()
+venues_raw['country'] = venues_raw['country'].str.upper()
+teams_raw = teams_raw.dropna(subset=['team_id']).drop_duplicates()
+referees_raw = referees_raw.drop_duplicates().drop(columns=['referee_id.1'])
+print(len(matches_raw), len(teams_raw))   # should be 104 and 48
+
+partidos = matches_raw.merge(stages_raw[["stage_id", "stage_name"]], on="stage_id", how="left")
+partidos = partidos.merge(venues_raw[["venue_id", "stadium_name", "city", "country"]], on="venue_id", how="left")
+partidos = partidos.merge(referees_raw[["referee_id","name"]],on="referee_id", how="left")
+partidos = partidos.merge(teams_raw[["team_id","team_name"]],left_on="home_team_id", right_on="team_id", how="left")
+partidos = partidos.rename(columns={"team_name":"seleccion_local"}).drop(columns=["team_id"])
+partidos = partidos.merge(teams_raw[["team_id","team_name"]],left_on="away_team_id",right_on="team_id",how="left")
+partidos = partidos.rename(columns={"team_name":"seleccion_visitante"}).drop(columns=["team_id"])
+
+def prorroga(resultado):
+    if resultado == "AET" or resultado == "Penalties":
+        return "SI"
+    else:
+        return "NO"
+partidos["prorroga"] = partidos["result_type"].apply(prorroga)
+
+partidos["home_penalty_score"] = partidos["home_penalty_score"].apply(lambda x: x/10).fillna(0).astype(int)
+partidos["away_penalty_score"] = (partidos["away_penalty_score"]/10).fillna(0).astype(int)
+partidos = partidos.rename(columns={
+    "match_id":"index_partido",
+    "date":"fecha_partido",
+    "stage_name":"ronda",
+    "stadium_name":"estadio",
+    "city":"ciudad_partido",
+    "country":"pais_partido",
+    "home_score":"marcador_local",
+    "away_score":"marcador_visitante",
+    "home_penalty_score":"penalty_local",
+    "away_penalty_score":"penalty_visitante",
+    "name":"arbitro_partido"
+})
+partidos = partidos.set_index("index_partido")
+partidos = partidos[["fecha_partido", "ronda","estadio","ciudad_partido","pais_partido","seleccion_local",
+                    "seleccion_visitante","marcador_local","marcador_visitante","prorroga",
+                    "penalty_local","penalty_visitante","arbitro_partido"]] 
+
+print(partidos.shape)
+print(partidos.head())
