@@ -280,3 +280,49 @@ print(eventos.shape)                 # (829, 5)
 print(eventos.index.is_unique)       # True -> no repeated index_evento
 print(eventos["tipo_evento"].value_counts())
 print(eventos["minuto_evento"].describe())   # min >= 1, max <= 121
+
+
+# -------------------------------------------------------------
+# JUGADORES
+# -------------------------------------------------------------
+# A value of 0 here means "missing", not a real value:
+#   - calificacion_media = 0 -> 18 players with 1-2 minutes; a 0/10 rating
+#     is impossible. Imputed later by regression (step 7)
+#   - valor_mercado = 0 -> 1 player; an international player is never worth 0.
+#     Imputed later with the team mean (step 7)
+mask_jugadores_1 = jugadores['calificacion_media'] == 0
+mask_jugadores_2 =  jugadores['valor_mercado'] == 0
+jugadores.loc[mask_jugadores_1,'calificacion_media'] = np.nan
+jugadores.loc[mask_jugadores_2,'valor_mercado'] = np.nan
+
+# 107 players who DID play have no shots recorded -> filled with the median
+# shots of their position (a forward shoots more than a defender). Median is
+# used instead of mean because shots are very skewed (max 41).
+# This is done BEFORE setting non-players to 0: at this point only players
+# who played have shots, so the median is not lowered by the 213 zeros
+jugadores['tiros'] = jugadores['tiros'].fillna(
+    jugadores.groupby('posicion')['tiros'].transform("median"))
+
+# 213 players with 0 minutes have NaN stats -> if they did not play,
+# their goals, assists, shots and cards are 0 (overwrites the median above)
+mask_no_jugaron = jugadores['minutos_jugados'] == 0
+cols = ["goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas"]
+jugadores.loc[mask_no_jugaron, cols] = 0
+
+# Saves and goals conceded only exist for goalkeepers -> 0 for outfield players
+mask_no_portero = jugadores['posicion'] != "GK"
+jugadores.loc[mask_no_portero,"paradas"] = 0
+jugadores.loc[mask_no_portero,"goles_concedidos"] = 0
+
+# Count columns were float only because of the NaN -> integer type
+# (valor_mercado and calificacion_media stay float: decimals + pending imputation)
+cols_int = ["goles", "asistencias", "tiros", "tarjetas_amarillas",
+            "tarjetas_rojas", "paradas", "goles_concedidos"]
+jugadores[cols_int] = jugadores[cols_int].astype(int)
+
+# -------------------------------------------------------------
+# PARTIDOS
+# -------------------------------------------------------------
+# No duplicates left (removed before the merges). Match 53 has no referee_id
+# in the source data and it cannot be deduced -> "Unknown"
+partidos["arbitro_partido"] = partidos["arbitro_partido"].fillna("Unknown")
