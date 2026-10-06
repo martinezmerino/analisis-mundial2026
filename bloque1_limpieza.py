@@ -326,3 +326,80 @@ jugadores[cols_int] = jugadores[cols_int].astype(int)
 # No duplicates left (removed before the merges). Match 53 has no referee_id
 # in the source data and it cannot be deduced -> "Unknown"
 partidos["arbitro_partido"] = partidos["arbitro_partido"].fillna("Unknown")
+
+# =============================================================
+# 6) MATCH DATES NORMALIZATION
+# =============================================================
+
+# Discover the date formats: every digit -> 9 and every word -> A,
+# so all dates written the same way collapse into the same "shape"
+formas = (partidos["fecha_partido"]
+          .str.replace(r"\d", "9", regex=True)
+          .str.replace(r"[A-Za-z]+", "A", regex=True))
+print(formas.value_counts())
+
+
+
+# 11 Original Formats -> 9 Different final patterns
+# TOMAREMOS COMO FORMATO FINAL HOMOGENEO DD/MM/AAAA
+
+def limpiar_fecha(texto):
+    texto = re.sub(r"\b(junio|jun|june)\b", "06", texto, flags=re.IGNORECASE)
+    texto = re.sub(r"\b(julio|jul|july)\b", "07", texto, flags=re.IGNORECASE)
+    return texto
+
+format_1 = r"(\d{2})-(\d{2})-(\d{4})"
+format_2 = r"(\d{2})[.](\d{2})[.](\d{4})"
+format_3 = r"(\d{2})\s(\d{2})\s(\d{4})"
+format_4 = r"(\d{1,2})\sde\s(\d{2})\sde\s(\d{4})"
+format_5 = r"(\d{4})(\d{2})(\d{2})"
+format_6 = r"(\d{4})-(\d{2})-(\d{2})T.*"
+format_7 = r"(\d{2})\s(\d{2}),\s(\d{4})"
+format_8 = r"(\d{2})-(\d{2})-(\d{2})"
+format_9 = r"(\d{2})/(\d{2})/(\d{4})"
+
+# (pattern, order of the groups): d = day, m = month, a = year.
+# "ambiguo" -> the order changes between rows, decided by the 06/07 rule
+formatos = [
+    (format_1, "mda"),      # 06-15-2026
+    (format_2, "dma"),      # 14.06.2026
+    (format_3, "ambiguo"),  # 12 06 2026 (12 June) / 06 14 2026 (Jun 14)
+    (format_4, "dma"),      # 14 de 06 de 2026
+    (format_5, "amd"),      # 20260614
+    (format_6, "amd"),      # 2026-06-13T19:00:00Z
+    (format_7, "mda"),      # 06 13, 2026 (June 13, 2026)
+    (format_8, "dma"),      # 13-06-26 (year with 2 digits -> 2000 + aa)
+    (format_9, "ambiguo"),  # 11/06/2026 (dd/mm) / 06/12/2026 (mm/dd)
+]
+
+def fechas_homog(original):
+    texto = limpiar_fecha(original.strip())
+    for patron,orden in formatos:
+        m = re.fullmatch(patron, texto)
+        if m is None:
+            continue
+        g1, g2, g3 = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        if orden == "dma":
+            d, mes, a = g1, g2, g3
+        elif orden == "mda":
+            d, mes, a = g2, g1, g3
+        elif orden == "amd":
+            d, mes, a = g3, g2, g1
+        else: # ambiguo, month is either 06 or 07 (World Cup in June and July)
+            if g2 in (6, 7):
+                d, mes, a = g1, g2, g3 # dd/mm
+            else:
+                d, mes, a = g2, g1, g3 # mm/dd
+        if a < 100: # dd-mm-aa -> 26 = 2026
+            a += 2000
+
+        # Excel won't recognise it as a date. pd.Timestamp() is needed for that.
+
+        return f"{d:02d}/{mes:02d}/{a}"
+    
+    return None # no pattern matched
+
+partidos["fecha_partido"] = partidos["fecha_partido"].apply(fechas_homog)
+
+print(partidos["fecha_partido"].isna().sum())  # 0
+print(partidos["fecha_partido"].head(15)) 
