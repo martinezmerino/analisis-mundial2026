@@ -9,6 +9,7 @@ import pandas as pd
 import numpy as np
 import re
 from pathlib import Path
+from sklearn.linear_model import LinearRegression
 
 # Folder that contains this script + "data" -> works on any computer
 DATA_DIR = Path(__file__).parent / "data"
@@ -331,23 +332,23 @@ partidos["arbitro_partido"] = partidos["arbitro_partido"].fillna("Unknown")
 # 6) MATCH DATES NORMALIZATION
 # =============================================================
 
-# Discover the date formats: every digit -> 9 and every word -> A,
-# so all dates written the same way collapse into the same "shape"
+# Dates come in many formats -> rebuilt as DD/MM/AAAA
+
+# Find the formats: digits -> 9 and words -> A, so equal formats look the same.
+# 11 shapes = 10 formats ("3 de julio" and "14 de junio" are the same one)
 formas = (partidos["fecha_partido"]
           .str.replace(r"\d", "9", regex=True)
           .str.replace(r"[A-Za-z]+", "A", regex=True))
 print(formas.value_counts())
 
-
-
-# 11 Original Formats -> 9 Different final patterns
-# TOMAREMOS COMO FORMATO FINAL HOMOGENEO DD/MM/AAAA
-
+# Month names -> numbers, so the regex only deal with digits.
+# Only June and July needed (World Cup from 11/06 to 19/07)
 def limpiar_fecha(texto):
     texto = re.sub(r"\b(junio|jun|june)\b", "06", texto, flags=re.IGNORECASE)
     texto = re.sub(r"\b(julio|jul|july)\b", "07", texto, flags=re.IGNORECASE)
     return texto
 
+# After that, "12 June 2026" and "Jun 14 2026" look the same -> 9 patterns
 format_1 = r"(\d{2})-(\d{2})-(\d{4})"
 format_2 = r"(\d{2})[.](\d{2})[.](\d{4})"
 format_3 = r"(\d{2})\s(\d{2})\s(\d{4})"
@@ -358,21 +359,22 @@ format_7 = r"(\d{2})\s(\d{2}),\s(\d{4})"
 format_8 = r"(\d{2})-(\d{2})-(\d{2})"
 format_9 = r"(\d{2})/(\d{2})/(\d{4})"
 
-# (pattern, order of the groups): d = day, m = month, a = year.
-# "ambiguo" -> the order changes between rows, decided by the 06/07 rule
+# Each pattern + the order of its parts (d = day, m = month, a = year).
+# "ambiguo" -> some rows are dd/mm and others mm/dd
 formatos = [
     (format_1, "mda"),      # 06-15-2026
     (format_2, "dma"),      # 14.06.2026
-    (format_3, "ambiguo"),  # 12 06 2026 (12 June) / 06 14 2026 (Jun 14)
+    (format_3, "ambiguo"),  # 12 06 2026 / 06 14 2026
     (format_4, "dma"),      # 14 de 06 de 2026
     (format_5, "amd"),      # 20260614
     (format_6, "amd"),      # 2026-06-13T19:00:00Z
-    (format_7, "mda"),      # 06 13, 2026 (June 13, 2026)
-    (format_8, "dma"),      # 13-06-26 (year with 2 digits -> 2000 + aa)
-    (format_9, "ambiguo"),  # 11/06/2026 (dd/mm) / 06/12/2026 (mm/dd)
+    (format_7, "mda"),      # 06 13, 2026
+    (format_8, "dma"),      # 13-06-26
+    (format_9, "ambiguo"),  # 11/06/2026 / 06/12/2026
 ]
 
 def fechas_homog(original):
+    """Find the pattern of a date and return it as DD/MM/AAAA."""
     texto = limpiar_fecha(original.strip())
     for patron,orden in formatos:
         m = re.fullmatch(patron, texto)
@@ -385,21 +387,72 @@ def fechas_homog(original):
             d, mes, a = g2, g1, g3
         elif orden == "amd":
             d, mes, a = g3, g2, g1
-        else: # ambiguo, month is either 06 or 07 (World Cup in June and July)
+        else:
+            # The month can only be 06 or 07. If the 2nd part isn't, it's mm/dd
             if g2 in (6, 7):
-                d, mes, a = g1, g2, g3 # dd/mm
+                d, mes, a = g1, g2, g3
             else:
-                d, mes, a = g2, g1, g3 # mm/dd
-        if a < 100: # dd-mm-aa -> 26 = 2026
+                d, mes, a = g2, g1, g3
+        if a < 100:   # 26 -> 2026
             a += 2000
-
-        # Excel won't recognise it as a date. pd.Timestamp() is needed for that.
-
         return f"{d:02d}/{mes:02d}/{a}"
-    
-    return None # no pattern matched
+    return None   # unknown format
 
 partidos["fecha_partido"] = partidos["fecha_partido"].apply(fechas_homog)
 
+# Check: 0 nulls. Match 65 is 26/06 among matches of the 27th, but that's
+# what the source data says
 print(partidos["fecha_partido"].isna().sum())  # 0
-print(partidos["fecha_partido"].head(15)) 
+print(partidos["fecha_partido"].head(15))
+
+
+# =============================================================
+# 7) IMPUTATION
+# =============================================================
+
+# valor_mercado -> mean of the player's team (4 decimals, like the originals)
+medias_seleccion = jugadores.groupby("seleccion_nacional")["valor_mercado"].transform("mean")
+jugadores["valor_mercado"] = jugadores["valor_mercado"].fillna(medias_seleccion).round(4)
+
+print("Nulos en valor_mercado:", jugadores["valor_mercado"].isna().sum())  # 0
+
+# calificacion_media -> regression, one model for GK and one for the rest.
+# Players with 0 minutes are not imputed: they didn't play, nothing to rate
+portero = jugadores["posicion"] == "GK"
+grupos = [
+    (portero, ["paradas", "goles_concedidos"]),
+    (~portero, ["goles", "asistencias", "tarjetas_amarillas", "tarjetas_rojas"])
+]
+
+for mask, cols in grupos:
+    conocidos = jugadores[mask & jugadores["calificacion_media"].notna()]
+    a_imputar = mask & jugadores["calificacion_media"].isna() & (jugadores["minutos_jugados"] > 0)
+    modelo = LinearRegression().fit(conocidos[cols], conocidos["calificacion_media"])
+    print("R2:", round(modelo.score(conocidos[cols], conocidos["calificacion_media"]), 2))
+    jugadores.loc[a_imputar, "calificacion_media"] = modelo.predict(jugadores.loc[a_imputar, cols]).round(2)
+
+print("Solo los jugadores con 0 minutos jugados tienen calificacion nula: ", (jugadores["calificacion_media"].isna() == (jugadores["minutos_jugados"] == 0)).all())
+
+# minuto_evento -> interpolation between the previous and next event of the
+# same match. "both" -> first/last events take their only neighbour's minute
+def interpolar(s):
+    return s.interpolate(limit_direction="both")
+
+eventos = eventos.sort_index()
+eventos["minuto_evento"] = (
+    eventos.groupby("index_partido")["minuto_evento"]
+    .transform(interpolar)
+    .round()
+    .astype(int)
+)
+
+print("Nulos en minuto_evento:", eventos["minuto_evento"].isna().sum())  # 0
+
+
+# =============================================================
+# 8) EXPORT TO EXCEL
+# =============================================================
+# The index (index_partido, index_evento, nombre_jugador) is exported as the first column
+partidos.to_excel(Path(__file__).parent / "partidosWC26.xlsx")
+eventos.to_excel(Path(__file__).parent / "eventosWC26.xlsx")
+jugadores.to_excel(Path(__file__).parent / "jugadoresWC2026.xlsx")
