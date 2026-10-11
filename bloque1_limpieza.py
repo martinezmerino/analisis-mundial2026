@@ -1,9 +1,9 @@
 """
-Bloque 1 - Data cleaning and processing (World Cup 2026)
+Bloque 1 - Limpieza y procesamiento de datos (Mundial 2026)
 
-Reads the raw CSV files in data/, builds three DataFrames (partidos, eventos,
-jugadores) with only the columns required by the assignment, cleans and
-imputes them, and exports them to Excel.
+Lee los CSV originales de data/, construye tres DataFrames (partidos, eventos,
+jugadores) solo con las columnas que pide el enunciado, los limpia,
+imputa los valores que faltan y los exporta a Excel.
 """
 import pandas as pd
 import numpy as np
@@ -11,23 +11,23 @@ import re
 from pathlib import Path
 from sklearn.linear_model import LinearRegression
 
-# Folder that contains this script + "data" -> works on any computer
+# Carpeta que contiene este script + "data" -> funciona en cualquier ordenador
 DATA_DIR = Path(__file__).parent / "data"
 
-# Wider console output so printed tables are not cut
+# Salida de consola más ancha para que las tablas impresas no se corten
 pd.set_option("display.width", 200)
 pd.set_option("display.max_columns", 30)
 
 # =============================================================
-# 1) LOAD AND INITIAL EXPLORATION
+# 1) CARGA Y EXPLORACIÓN INICIAL
 # =============================================================
-# Files NOT loaded:
-#   - 2001eurocopa_fem_stats.csv -> Women's Euro 2001, different tournament
-#   - matches_mundial202.csv     -> World Cup 2022 (Qatar), different tournament
-#   - 2026match_lineups.csv      -> lineups; no required column depends on it
+# Archivos que NO se cargan:
+#   - 2001eurocopa_fem_stats.csv -> Eurocopa femenina 2001, otro torneo
+#   - matches_mundial202.csv     -> Mundial 2022 (Catar), otro torneo
+#   - 2026match_lineups.csv      -> alineaciones; ninguna columna pedida depende de él
 #
-# Separators differ between files (',' or ';') and some files start with a
-# BOM, so every file is read with encoding="utf-8-sig".
+# Los separadores cambian entre archivos (',' o ';') y algunos empiezan con
+# BOM, así que todos se leen con encoding="utf-8-sig".
 
 matches_raw = pd.read_csv(DATA_DIR / "matches_mundial2026.csv", sep=";", encoding="utf-8-sig")
 stages_raw = pd.read_csv(DATA_DIR / "tournament_stages.csv", sep=",", encoding="utf-8-sig")
@@ -38,7 +38,7 @@ squads_raw = pd.read_csv(DATA_DIR / "2026squads_and_players.csv", sep=";", encod
 stats_raw = pd.read_csv(DATA_DIR / "2026player_stats.csv", sep=";", encoding="utf-8-sig")
 register_raw = pd.read_csv(DATA_DIR / "2026match_register.csv", sep=";", encoding="utf-8-sig")
 
-# Group the raw tables so they can be explored in a loop
+# Agrupar las tablas originales para poder explorarlas en un bucle
 raw_datasets = {
     "matches": matches_raw,
     "stages": stages_raw,
@@ -52,7 +52,7 @@ raw_datasets = {
 
 
 def explore(df, name):
-    """Print a quick overview of a DataFrame: size, types, nulls, duplicates."""
+    """Imprime un resumen rápido de un DataFrame: tamaño, tipos, nulos y duplicados."""
     print("\n" + "=" * 70)
     print(f"{name.upper()}  ->  {df.shape[0]} rows x {df.shape[1]} columns")
     print("=" * 70)
@@ -68,62 +68,62 @@ for name, df in raw_datasets.items():
     explore(df, name)
 
 # =============================================================
-# 2-3) BUILD DATAFRAMES
+# 2-3) CONSTRUCCIÓN DE LOS DATAFRAMES
 # =============================================================
 
 # -------------------------------------------------------------
-# Clean the lookup tables BEFORE merging
+# Limpiar las tablas de consulta ANTES de los merges
 # -------------------------------------------------------------
-# If a lookup table has duplicated rows, every merge with it would
-# duplicate the matches too, so they are cleaned first.
+# Si una tabla de consulta tiene filas duplicadas, cada merge con ella
+# duplicaría también los partidos, así que se limpian primero.
 
-# 6 matches appear twice -> keep the 104 real matches
+# 6 partidos aparecen dos veces -> nos quedamos con los 104 partidos reales
 matches_raw = matches_raw.drop_duplicates()
-# Duplicated stages + trailing spaces ("Quarter-finals ")
+# Fases duplicadas + espacios al final ("Quarter-finals ")
 stages_raw = stages_raw.drop_duplicates()
 stages_raw["stage_name"] = stages_raw["stage_name"].str.strip()
-# Duplicated venues + inconsistent country codes ("usa" vs "USA")
+# Sedes duplicadas + códigos de país inconsistentes ("usa" vs "USA")
 venues_raw = venues_raw.drop_duplicates()
 venues_raw['country'] = venues_raw['country'].str.upper()
-# Rows without team_id are fake teams (Tibet, Real Madrid...) -> 48 real teams
+# Las filas sin team_id son selecciones falsas (Tíbet, Real Madrid...) -> 48 selecciones reales
 teams_raw = teams_raw.dropna(subset=['team_id']).drop_duplicates()
-# Duplicated referees + repeated column "referee_id.1"
+# Árbitros duplicados + columna repetida "referee_id.1"
 referees_raw = referees_raw.drop_duplicates().drop(columns=['referee_id.1'])
-print(len(matches_raw), len(teams_raw))   # should be 104 and 48
+print(len(matches_raw), len(teams_raw))   # debería ser 104 y 48
 
 # -------------------------------------------------------------
 # PARTIDOS
 # -------------------------------------------------------------
-# matches_raw only contains ids (stage, venue, referee, teams), so each id
-# is replaced by its name by merging with the corresponding lookup table.
+# matches_raw solo contiene ids (fase, sede, árbitro, selecciones), así que cada
+# id se sustituye por su nombre haciendo merge con su tabla de consulta.
 
-# Round name (Group Stage, Round of 32...)
+# Nombre de la ronda (Group Stage, Round of 32...)
 partidos = matches_raw.merge(stages_raw[["stage_id", "stage_name"]], on="stage_id", how="left")
-# Stadium, city and country
+# Estadio, ciudad y país
 partidos = partidos.merge(venues_raw[["venue_id", "stadium_name", "city", "country"]], on="venue_id", how="left")
-# Referee name
+# Nombre del árbitro
 partidos = partidos.merge(referees_raw[["referee_id","name"]],on="referee_id", how="left")
-# Team names: merged twice (home and away). Each time the name is renamed
-# and the helper team_id column dropped, to avoid team_name_x / team_name_y
+# Nombres de las selecciones: se hace merge dos veces (local y visitante). Cada vez
+# se renombra el nombre y se elimina la columna auxiliar team_id, para evitar team_name_x / team_name_y
 partidos = partidos.merge(teams_raw[["team_id","team_name"]],left_on="home_team_id", right_on="team_id", how="left")
 partidos = partidos.rename(columns={"team_name":"seleccion_local"}).drop(columns=["team_id"])
 partidos = partidos.merge(teams_raw[["team_id","team_name"]],left_on="away_team_id",right_on="team_id",how="left")
 partidos = partidos.rename(columns={"team_name":"seleccion_visitante"}).drop(columns=["team_id"])
 
 def prorroga(resultado):
-    """Return "SI" if the match went to extra time (AET or penalties), "NO" otherwise."""
+    """Devuelve "SI" si el partido llegó a la prórroga (AET o penaltis), "NO" en otro caso."""
     if resultado == "AET" or resultado == "Penalties":
         return "SI"
     else:
         return "NO"
 partidos["prorroga"] = partidos["result_type"].apply(prorroga)
 
-# Penalty shootout scores come multiplied by 10 (20, 30, 40) -> divide by 10.
-# Matches without a shootout are NaN -> 0, as required ("0 si no aplica")
+# Los marcadores de la tanda de penaltis vienen multiplicados por 10 (20, 30, 40) -> dividir entre 10.
+# Los partidos sin tanda son NaN -> 0, como pide el enunciado ("0 si no aplica")
 partidos["home_penalty_score"] = partidos["home_penalty_score"].apply(lambda x: x/10).fillna(0).astype(int)
 partidos["away_penalty_score"] = (partidos["away_penalty_score"]/10).fillna(0).astype(int)
 
-# Rename to the column names required by the assignment
+# Renombrar a los nombres de columna que pide el enunciado
 partidos = partidos.rename(columns={
     "match_id":"index_partido",
     "date":"fecha_partido",
@@ -137,32 +137,32 @@ partidos = partidos.rename(columns={
     "away_penalty_score":"penalty_visitante",
     "name":"arbitro_partido"
 })
-# index_partido as index + keep only the 13 required columns, in order
+# index_partido como índice + quedarse solo con las 13 columnas pedidas, en orden
 partidos = partidos.set_index("index_partido")
 partidos = partidos[["fecha_partido", "ronda","estadio","ciudad_partido","pais_partido","seleccion_local",
                     "seleccion_visitante","marcador_local","marcador_visitante","prorroga",
-                    "penalty_local","penalty_visitante","arbitro_partido"]] 
+                    "penalty_local","penalty_visitante","arbitro_partido"]]
 
-# Check: should be (104, 13). fecha_partido is still mixed -> fixed in step 6
+# Comprobación: debería ser (104, 13). fecha_partido sigue mezclada -> se arregla en el paso 6
 print(partidos.shape)
 print(partidos.head())
 
 # -------------------------------------------------------------
-# Fix player names (used as key in eventos and as index in jugadores)
+# Arreglar los nombres de jugadores (clave en eventos e índice en jugadores)
 # -------------------------------------------------------------
-# Fix player names: "Mc" and repeated footbal player names
-# 7 players appear truncated as "Mc" in squads. stats_raw has the full name
-# and both files list the players in the same order (same player_id per row)
+# Arreglar nombres de jugadores: "Mc" y nombres de futbolistas repetidos
+# 7 jugadores aparecen truncados como "Mc" en squads. stats_raw tiene el nombre
+# completo y ambos archivos listan a los jugadores en el mismo orden (mismo player_id por fila)
 mc = squads_raw["player_name"] == "Mc"
 squads_raw.loc[mc,"player_name"] = stats_raw.loc[mc,"player_name"]
 
-# Add the national team name to each player (needed for seleccion_evento
-# and seleccion_nacional)
+# Añadir el nombre de la selección a cada jugador (necesario para seleccion_evento
+# y seleccion_nacional)
 squads_raw = squads_raw.merge(teams_raw[["team_id", "team_name"]],on="team_id",how="left")
-# Two different players are called "Ali Ahmed" (Canada and Saudi Arabia).
-# Since nombre_jugador must be a unique index, the team is appended:
-# "Ali Ahmed (Canada)". This is done AFTER fixing "Mc" so those 7 rows
-# are not detected as duplicates.
+# Dos jugadores distintos se llaman "Ali Ahmed" (Canadá y Arabia Saudí).
+# Como nombre_jugador debe ser un índice único, se añade la selección:
+# "Ali Ahmed (Canada)". Esto se hace DESPUÉS de arreglar "Mc" para que esas 7 filas
+# no se detecten como duplicadas.
 mask_duplicated_players = squads_raw["player_name"].duplicated(keep=False)
 squads_raw.loc[mask_duplicated_players, "player_name"] = (
     squads_raw.loc[mask_duplicated_players, "player_name"]
@@ -173,11 +173,11 @@ print(squads_raw[squads_raw["player_name"].str.contains("Ali Ahmed")][["player_n
 # -------------------------------------------------------------
 # EVENTOS
 # -------------------------------------------------------------
-# register_raw only has player_id -> merge with squads to get the player name
-# and his national team. The team is taken from the PLAYER and not from the
-# register's team_id, because in own goals that team_id is the rival's.
+# register_raw solo tiene player_id -> merge con squads para obtener el nombre del
+# jugador y su selección. La selección se toma del JUGADOR y no del team_id del
+# registro, porque en los autogoles ese team_id es el del rival.
 eventos = register_raw.merge(squads_raw[["player_id","player_name","team_name"]],on="player_id",how="left")
-# Rename to the column names required by the assignment
+# Renombrar a los nombres de columna que pide el enunciado
 eventos = eventos.rename(columns={
     "event_id": "index_evento",
     "minute": "minuto_evento",
@@ -186,33 +186,33 @@ eventos = eventos.rename(columns={
     "event_type": "tipo_evento",
     "team_name": "seleccion_evento",
 })
-# index_evento as index + keep only the 5 required columns, in order
+# index_evento como índice + quedarse solo con las 5 columnas pedidas, en orden
 eventos = eventos.set_index("index_evento")
 eventos = eventos[["minuto_evento", "index_partido", "nombre_jugador",
                     "tipo_evento", "seleccion_evento"]]
 
-# Check: (864, 5) before cleaning. Empty rows, impossible minutes and
-# duplicates are still here -> treated in the cleaning steps (4-5)
+# Comprobación: (864, 5) antes de limpiar. Las filas vacías, minutos imposibles y
+# duplicados siguen aquí -> se tratan en los pasos de limpieza (4-5)
 print(eventos.shape)    # (864, 5)
 print(eventos.head())
 
 # -------------------------------------------------------------
 # JUGADORES
 # -------------------------------------------------------------
-# Personal data comes from squads_raw (names already fixed, team, club,
-# caps, position, market value). Tournament stats come from stats_raw.
-# From stats_raw we do NOT take:
-#   - player_name -> corrupted encoding ("JosŽ")
-#   - position    -> already in squads (would create position_x / position_y)
+# Los datos personales vienen de squads_raw (nombres ya arreglados, selección, club,
+# internacionalidades, posición, valor de mercado). Las estadísticas del torneo vienen de stats_raw.
+# De stats_raw NO se toman:
+#   - player_name -> codificación corrupta ("JosŽ")
+#   - position    -> ya está en squads (crearía position_x / position_y)
 #   - matches_started, shots_on_target, penalty_goals, own_goals,
-#     clean_sheets, "Unnamed: 18" -> not required by the assignment
-jugadores =squads_raw[["player_id", "player_name", "team_name", 
+#     clean_sheets, "Unnamed: 18" -> no los pide el enunciado
+jugadores =squads_raw[["player_id", "player_name", "team_name",
                        "club_team", "caps", "position", "market_value_eur"]].merge(
     stats_raw[["player_id", "matches_played", "minutes_played", "goals", "assists", "shots",
     "yellow_cards", "red_cards", "saves", "goals_conceded", "average_rating"]],
     on="player_id", how="left"
     )
-# Rename to the column names required by the assignment
+# Renombrar a los nombres de columna que pide el enunciado
 jugadores = jugadores.rename(columns={
     "player_name": "nombre_jugador",
     "team_name": "seleccion_nacional",
@@ -232,53 +232,53 @@ jugadores = jugadores.rename(columns={
     "average_rating": "calificacion_media",
 })
 
-# nombre_jugador as index + keep only the 15 required columns, in order
+# nombre_jugador como índice + quedarse solo con las 15 columnas pedidas, en orden
 jugadores = jugadores.set_index("nombre_jugador")
 jugadores = jugadores[["seleccion_nacional", "club_jugador", "partidos_seleccion", "posicion",
                        "valor_mercado", "partidos_jugados", "minutos_jugados", "goles",
                        "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas",
                        "paradas", "goles_concedidos", "calificacion_media"]]
 
-# Check: should be (1248, 15). Nulls in valor_mercado and calificacion_media
-# are imputed in step 7; nulls in stats are handled in the cleaning step
+# Comprobación: debería ser (1248, 15). Los nulos de valor_mercado y calificacion_media
+# se imputan en el paso 7; los nulos de las estadísticas se tratan en la limpieza
 print(jugadores.shape)
 print(jugadores.head())
 
 # =============================================================
-# 4-5) CLEANING: DUPLICATES, NULLS AND ANOMALIES
+# 4-5) LIMPIEZA: DUPLICADOS, NULOS Y ANOMALÍAS
 # =============================================================
 
 # -------------------------------------------------------------
 # EVENTOS
 # -------------------------------------------------------------
-# 15 empty rows (negative event_id, every other value NaN) -> no information, remove
+# 15 filas vacías (event_id negativo, el resto de valores NaN) -> sin información, se eliminan
 eventos = eventos.dropna(subset=["index_partido"])
-# 15 exact duplicates. duplicated() ignores the index, so index_evento is
-# turned back into a column first so it is also compared
+# 15 duplicados exactos. duplicated() ignora el índice, así que index_evento se
+# vuelve a convertir en columna primero para que también se compare
 eventos = eventos.reset_index().drop_duplicates().set_index("index_evento")
 
-# Minutes > 121 are copies of existing events (e.g. Haaland 43' and 420') -> delete
+# Minutos > 121 son copias de eventos existentes (p. ej. Haaland 43' y 420') -> eliminar
 mask_too_high = eventos["minuto_evento"] > 121
 eventos = eventos[~mask_too_high]
 
-# Negative minutes: the event is real but the minute is wrong -> NaN, imputed later
+# Minutos negativos: el evento es real pero el minuto está mal -> NaN, se imputa después
 mask_negative = eventos["minuto_evento"] < 0
 eventos.loc[mask_negative, "minuto_evento"] = np.nan
 
-# Event type consistency: "Review VAR" and "VAR Review" are the same event -> unify
+# Consistencia del tipo de evento: "Review VAR" y "VAR Review" son el mismo evento -> unificar
 eventos["tipo_evento"] = eventos["tipo_evento"].replace("Review VAR", "VAR Review")
 
-# Penalty shootout events are always recorded at minute 121 in this dataset.
-# The 5 without minute are set to 121 instead of being interpolated, since
-# interpolation would give them a regular-time minute
+# Los eventos de la tanda de penaltis siempre se registran en el minuto 121 en este dataset.
+# A los 5 que no tienen minuto se les pone 121 en lugar de interpolar, ya que
+# la interpolación les daría un minuto del tiempo reglamentario
 eventos_mask_penalties1 = eventos["tipo_evento"].str.contains("Shootout")
 eventos_mask_penalties2 = eventos["minuto_evento"].isna()
 eventos.loc[eventos_mask_penalties1 & eventos_mask_penalties2,"minuto_evento"] = 121
 
-# Check: 829 events, unique index, minutes between 1 and 121.
-# The remaining 38 NaN minutes are imputed by interpolation in step 7
+# Comprobación: 829 eventos, índice único, minutos entre 1 y 121.
+# Los 38 minutos NaN restantes se imputan por interpolación en el paso 7
 print(eventos.shape)                 # (829, 5)
-print(eventos.index.is_unique)       # True -> no repeated index_evento
+print(eventos.index.is_unique)       # True -> no hay index_evento repetidos
 print(eventos["tipo_evento"].value_counts())
 print(eventos["minuto_evento"].describe())   # min >= 1, max <= 121
 
@@ -286,37 +286,37 @@ print(eventos["minuto_evento"].describe())   # min >= 1, max <= 121
 # -------------------------------------------------------------
 # JUGADORES
 # -------------------------------------------------------------
-# A value of 0 here means "missing", not a real value:
-#   - calificacion_media = 0 -> 18 players with 1-2 minutes; a 0/10 rating
-#     is impossible. Imputed later by regression (step 7)
-#   - valor_mercado = 0 -> 1 player; an international player is never worth 0.
-#     Imputed later with the team mean (step 7)
+# Aquí un valor 0 significa "falta el dato", no un valor real:
+#   - calificacion_media = 0 -> 18 jugadores con 1-2 minutos; una nota de 0/10
+#     es imposible. Se imputa después por regresión (paso 7)
+#   - valor_mercado = 0 -> 1 jugador; un internacional nunca vale 0.
+#     Se imputa después con la media de su selección (paso 7)
 mask_jugadores_1 = jugadores['calificacion_media'] == 0
 mask_jugadores_2 =  jugadores['valor_mercado'] == 0
 jugadores.loc[mask_jugadores_1,'calificacion_media'] = np.nan
 jugadores.loc[mask_jugadores_2,'valor_mercado'] = np.nan
 
-# 107 players who DID play have no shots recorded -> filled with the median
-# shots of their position (a forward shoots more than a defender). Median is
-# used instead of mean because shots are very skewed (max 41).
-# This is done BEFORE setting non-players to 0: at this point only players
-# who played have shots, so the median is not lowered by the 213 zeros
+# 107 jugadores que SÍ jugaron no tienen tiros registrados -> se rellenan con la mediana
+# de tiros de su posición (un delantero tira más que un defensa). Se usa la mediana
+# en lugar de la media porque los tiros están muy sesgados (máx. 41).
+# Esto se hace ANTES de poner a 0 a los que no jugaron: en este punto solo los jugadores
+# que jugaron tienen tiros, así que los 213 ceros no bajan la mediana
 jugadores['tiros'] = jugadores['tiros'].fillna(
     jugadores.groupby('posicion')['tiros'].transform("median"))
 
-# 213 players with 0 minutes have NaN stats -> if they did not play,
-# their goals, assists, shots and cards are 0 (overwrites the median above)
+# 213 jugadores con 0 minutos tienen estadísticas NaN -> si no jugaron,
+# sus goles, asistencias, tiros y tarjetas son 0 (sobrescribe la mediana de arriba)
 mask_no_jugaron = jugadores['minutos_jugados'] == 0
 cols = ["goles", "asistencias", "tiros", "tarjetas_amarillas", "tarjetas_rojas"]
 jugadores.loc[mask_no_jugaron, cols] = 0
 
-# Saves and goals conceded only exist for goalkeepers -> 0 for outfield players
+# Paradas y goles concedidos solo existen para porteros -> 0 para los jugadores de campo
 mask_no_portero = jugadores['posicion'] != "GK"
 jugadores.loc[mask_no_portero,"paradas"] = 0
 jugadores.loc[mask_no_portero,"goles_concedidos"] = 0
 
-# Count columns were float only because of the NaN -> integer type
-# (valor_mercado and calificacion_media stay float: decimals + pending imputation)
+# Las columnas de conteo eran float solo por los NaN -> tipo entero
+# (valor_mercado y calificacion_media siguen en float: decimales + imputación pendiente)
 cols_int = ["goles", "asistencias", "tiros", "tarjetas_amarillas",
             "tarjetas_rojas", "paradas", "goles_concedidos"]
 jugadores[cols_int] = jugadores[cols_int].astype(int)
@@ -324,31 +324,31 @@ jugadores[cols_int] = jugadores[cols_int].astype(int)
 # -------------------------------------------------------------
 # PARTIDOS
 # -------------------------------------------------------------
-# No duplicates left (removed before the merges). Match 53 has no referee_id
-# in the source data and it cannot be deduced -> "Unknown"
+# No quedan duplicados (se eliminaron antes de los merges). El partido 53 no tiene referee_id
+# en los datos originales y no se puede deducir -> "Unknown"
 partidos["arbitro_partido"] = partidos["arbitro_partido"].fillna("Unknown")
 
 # =============================================================
-# 6) MATCH DATES NORMALIZATION
+# 6) NORMALIZACIÓN DE LAS FECHAS DE LOS PARTIDOS
 # =============================================================
 
-# Dates come in many formats -> rebuilt as DD/MM/AAAA
+# Las fechas vienen en muchos formatos -> se reconstruyen como DD/MM/AAAA
 
-# Find the formats: digits -> 9 and words -> A, so equal formats look the same.
-# 11 shapes = 10 formats ("3 de julio" and "14 de junio" are the same one)
+# Encontrar los formatos: dígitos -> 9 y palabras -> A, así los formatos iguales se ven iguales.
+# 11 formas = 10 formatos ("3 de julio" y "14 de junio" son el mismo)
 formas = (partidos["fecha_partido"]
           .str.replace(r"\d", "9", regex=True)
           .str.replace(r"[A-Za-z]+", "A", regex=True))
 print(formas.value_counts())
 
-# Month names -> numbers, so the regex only deal with digits.
-# Only June and July needed (World Cup from 11/06 to 19/07)
+# Nombres de meses -> números, para que las regex solo trabajen con dígitos.
+# Solo hacen falta junio y julio (Mundial del 11/06 al 19/07)
 def limpiar_fecha(texto):
     texto = re.sub(r"\b(junio|jun|june)\b", "06", texto, flags=re.IGNORECASE)
     texto = re.sub(r"\b(julio|jul|july)\b", "07", texto, flags=re.IGNORECASE)
     return texto
 
-# After that, "12 June 2026" and "Jun 14 2026" look the same -> 9 patterns
+# Después de eso, "12 June 2026" y "Jun 14 2026" se ven iguales -> 9 patrones
 format_1 = r"(\d{2})-(\d{2})-(\d{4})"
 format_2 = r"(\d{2})[.](\d{2})[.](\d{4})"
 format_3 = r"(\d{2})\s(\d{2})\s(\d{4})"
@@ -359,8 +359,8 @@ format_7 = r"(\d{2})\s(\d{2}),\s(\d{4})"
 format_8 = r"(\d{2})-(\d{2})-(\d{2})"
 format_9 = r"(\d{2})/(\d{2})/(\d{4})"
 
-# Each pattern + the order of its parts (d = day, m = month, a = year).
-# "ambiguo" -> some rows are dd/mm and others mm/dd
+# Cada patrón + el orden de sus partes (d = día, m = mes, a = año).
+# "ambiguo" -> algunas filas son dd/mm y otras mm/dd
 formatos = [
     (format_1, "mda"),      # 06-15-2026
     (format_2, "dma"),      # 14.06.2026
@@ -374,7 +374,7 @@ formatos = [
 ]
 
 def fechas_homog(original):
-    """Find the pattern of a date and return it as DD/MM/AAAA."""
+    """Identifica el patrón de una fecha y la devuelve como DD/MM/AAAA."""
     texto = limpiar_fecha(original.strip())
     for patron,orden in formatos:
         m = re.fullmatch(patron, texto)
@@ -388,7 +388,7 @@ def fechas_homog(original):
         elif orden == "amd":
             d, mes, a = g3, g2, g1
         else:
-            # The month can only be 06 or 07. If the 2nd part isn't, it's mm/dd
+            # El mes solo puede ser 06 o 07. Si la 2ª parte no lo es, es mm/dd
             if g2 in (6, 7):
                 d, mes, a = g1, g2, g3
             else:
@@ -396,28 +396,28 @@ def fechas_homog(original):
         if a < 100:   # 26 -> 2026
             a += 2000
         return f"{d:02d}/{mes:02d}/{a}"
-    return None   # unknown format
+    return None   # formato desconocido
 
 partidos["fecha_partido"] = partidos["fecha_partido"].apply(fechas_homog)
 
-# Check: 0 nulls. Match 65 is 26/06 among matches of the 27th, but that's
-# what the source data says
+# Comprobación: 0 nulos. El partido 65 es del 26/06 entre partidos del día 27, pero eso es
+# lo que dicen los datos originales
 print(partidos["fecha_partido"].isna().sum())  # 0
 print(partidos["fecha_partido"].head(15))
 
 
 # =============================================================
-# 7) IMPUTATION
+# 7) IMPUTACIÓN
 # =============================================================
 
-# valor_mercado -> mean of the player's team (4 decimals, like the originals)
+# valor_mercado -> media de la selección del jugador (4 decimales, como los originales)
 medias_seleccion = jugadores.groupby("seleccion_nacional")["valor_mercado"].transform("mean")
 jugadores["valor_mercado"] = jugadores["valor_mercado"].fillna(medias_seleccion).round(4)
 
 print("Nulos en valor_mercado:", jugadores["valor_mercado"].isna().sum())  # 0
 
-# calificacion_media -> regression, one model for GK and one for the rest.
-# Players with 0 minutes are not imputed: they didn't play, nothing to rate
+# calificacion_media -> regresión, un modelo para porteros y otro para el resto.
+# Los jugadores con 0 minutos no se imputan: no jugaron, no hay nada que puntuar
 portero = jugadores["posicion"] == "GK"
 grupos = [
     (portero, ["paradas", "goles_concedidos"]),
@@ -433,8 +433,8 @@ for mask, cols in grupos:
 
 print("Solo los jugadores con 0 minutos jugados tienen calificacion nula: ", (jugadores["calificacion_media"].isna() == (jugadores["minutos_jugados"] == 0)).all())
 
-# minuto_evento -> interpolation between the previous and next event of the
-# same match. "both" -> first/last events take their only neighbour's minute
+# minuto_evento -> interpolación entre el evento anterior y el siguiente del
+# mismo partido. "both" -> el primer/último evento toma el minuto de su único vecino
 def interpolar(s):
     return s.interpolate(limit_direction="both")
 
@@ -450,9 +450,9 @@ print("Nulos en minuto_evento:", eventos["minuto_evento"].isna().sum())  # 0
 
 
 # =============================================================
-# 8) EXPORT TO EXCEL
+# 8) EXPORTAR A EXCEL
 # =============================================================
-# The index (index_partido, index_evento, nombre_jugador) is exported as the first column
+# El índice (index_partido, index_evento, nombre_jugador) se exporta como primera columna
 partidos.to_excel(Path(__file__).parent / "partidosWC26.xlsx")
 eventos.to_excel(Path(__file__).parent / "eventosWC26.xlsx")
 jugadores.to_excel(Path(__file__).parent / "jugadoresWC2026.xlsx")
