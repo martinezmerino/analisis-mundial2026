@@ -31,8 +31,8 @@ def ejercicio_1(partidos,eventos):
     partido = partidos[mask].iloc[0]
     local = partido["seleccion_local"]
     visitante = partido["seleccion_visitante"]
-    ev = eventos[eventos["index_partido"] == partido["index_partido"]]
-    ev["lado"] = (ev["seleccion_evento"] == local).map({True: 1, False: -1}).copy()
+    ev = eventos[eventos["index_partido"] == partido["index_partido"]].copy()
+    ev["lado"] = (ev["seleccion_evento"] == local).map({True: 1, False: -1})
     fig = px.bar(ev, x="minuto_evento", y="lado", color="tipo_evento",
              color_discrete_map=COLORES_EVENTO,
              hover_data={"nombre_jugador": True, "seleccion_evento": True, "lado": False}
@@ -48,15 +48,66 @@ def ejercicio_1(partidos,eventos):
     fig.add_vline(x=90, line_dash="dash", annotation_text="90'")
     fig.add_hline(y=0)
     fig.update_yaxes(showticklabels=False, title=f"↓ {visitante}   |   {local} ↑")
-
     st.plotly_chart(fig)
+
+def ejercicio_2(partidos,eventos):
+    st.subheader("2. Densidad de eventos a lo largo del partido")
+    df = eventos.merge(partidos[["index_partido", "ronda", "prorroga"]], on="index_partido")
+    df = df[~df["tipo_evento"].str.startswith("Penalty Shootout")]
+    col1, col2 = st.columns(2)
+    with col1:
+        opciones_tipo = sorted(df["tipo_evento"].unique())
+        tipos = st.multiselect("Tipo de evento", opciones_tipo, default=opciones_tipo, key="tipos_ej2")
+    with col2:
+        rondas = st.multiselect("Selecciona la ronda",ORDEN_RONDAS,default=ORDEN_RONDAS,key="rondas_ej2")
+    df = df[df["tipo_evento"].isin(tipos) & df["ronda"].isin(rondas)]
+    if df.empty:
+        st.warning("No hay eventos con esos filtros")
+        return
+    etiquetas = [f"{i+1}-{i+5}" for i in range(0, 120, 5)]
+    tramo = pd.cut(df["minuto_evento"], bins=range(0, 121, 5), labels=etiquetas)
+    conteos = tramo.value_counts(sort=False)
+    fig = px.imshow([conteos.values], x=list(conteos.index), y=["Eventos"],
+                    text_auto=True, aspect="auto", color_continuous_scale="YlOrRd",
+                    labels={"x": "Minuto", "color": "Nº eventos"})
+    fig.update_layout(height=250)
+    st.plotly_chart(fig)
+    
+    # Clasificamos cada evento en su periodo de juego
+    minuto = df["minuto_evento"]
+    primera = minuto <= 45
+    segunda = ((minuto > 45) & (minuto <= 90)) | ((minuto > 90) & (df["prorroga"] == "NO"))
+    prorroga = (minuto > 90) & (df["prorroga"] == "SI")
+
+    # Partidos jugados en las rondas seleccionadas (para normalizar)
+    partidos_sel = partidos[partidos["ronda"].isin(rondas)]
+    n_partidos = len(partidos_sel)
+    n_prorroga = (partidos_sel["prorroga"] == "SI").sum()
+
+    # Eventos por cada 90 minutos jugados en cada periodo
+    tasa1 = primera.sum() / (n_partidos * 45) * 90
+    tasa2 = segunda.sum() / (n_partidos * 45) * 90
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("1ª parte", f"{tasa1:.2f}")
+    m2.metric("2ª parte", f"{tasa2:.2f}")
+    if n_prorroga > 0:
+        tasa3 = prorroga.sum() / (n_prorroga * 30) * 90
+        m3.metric("Prórroga", f"{tasa3:.2f}")
+    else:
+        m3.metric("Prórroga", "—")
+    st.caption("Eventos por cada 90 minutos jugados en cada periodo")
+
+
+    
+
 
 def main():
     partidos, eventos, jugadores = cargar_datos()
     tab1, tab2, tab3 = st.tabs(["Análisis 1: Ventanas de partido", "Análisis 2: Jugadores", "Análisis 3: Árbitros"])
     with tab1:
         ejercicio_1(partidos, eventos)
-        # ejercicio_2(partidos, eventos)
+        ejercicio_2(partidos, eventos)
         # ejercicio_3(partidos, eventos)
 
 if __name__ == "__main__":
