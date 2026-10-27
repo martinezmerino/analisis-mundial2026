@@ -72,7 +72,7 @@ def ejercicio_2(partidos,eventos):
                     labels={"x": "Minuto", "color": "Nº eventos"})
     fig.update_layout(height=250)
     st.plotly_chart(fig)
-    
+
     # Clasificamos cada evento en su periodo de juego
     minuto = df["minuto_evento"]
     primera = minuto <= 45
@@ -98,8 +98,37 @@ def ejercicio_2(partidos,eventos):
         m3.metric("Prórroga", "—")
     st.caption("Eventos por cada 90 minutos jugados en cada periodo")
 
+def donut(df_eventos, titulo):
+    # Cuenta cuántos eventos hay de cada tipo y los dibuja en un gráfico de donut
+    conteo = df_eventos["tipo_evento"].value_counts().reset_index()
+    fig = px.pie(conteo, names="tipo_evento", values="count", hole=0.4,
+                 color="tipo_evento", color_discrete_map=COLORES_EVENTO,
+                 title=titulo, labels={"tipo_evento": "Tipo de evento", "count": "Nº eventos"})
+    fig.update_traces(textinfo="label+value")
+    return fig
 
-    
+def ejercicio_3(partidos, eventos):
+    st.subheader("3. Eventos a favor y en contra de una selección")
+    equipos = sorted(pd.concat([partidos["seleccion_local"], partidos["seleccion_visitante"]]).unique())
+    equipo = st.selectbox("Equipo a elegir", equipos, key="equipo_ej3")
+    mask = (partidos["seleccion_local"] == equipo) | (partidos["seleccion_visitante"] == equipo)
+    ids = partidos.loc[mask,"index_partido"]
+    ev = eventos[eventos["index_partido"].isin(ids)].copy()
+    # A favor: eventos protagonizados por la selección. En contra: eventos del rival en sus partidos
+    a_favor = ev[ev["seleccion_evento"] == equipo] 
+    en_contra = ev[ev["seleccion_evento"] != equipo] 
+    st.caption(f"{equipo} disputó {len(ids)} partidos en el Mundial")
+    col1, col2 = st.columns(2)
+    with col1:
+        if a_favor.empty:
+            st.info("No hay eventos a favor")
+        else:
+            st.plotly_chart(donut(a_favor, f"A favor ({len(a_favor)} eventos)"))
+    with col2:
+        if en_contra.empty:
+            st.info("No hay eventos en contra")
+        else:
+            st.plotly_chart(donut(en_contra, f"En contra ({len(en_contra)} eventos)"))
 
 
 def main():
@@ -108,7 +137,7 @@ def main():
     with tab1:
         ejercicio_1(partidos, eventos)
         ejercicio_2(partidos, eventos)
-        # ejercicio_3(partidos, eventos)
+        ejercicio_3(partidos, eventos)
 
 if __name__ == "__main__":
     main()
