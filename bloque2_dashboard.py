@@ -1,6 +1,10 @@
+from pathlib import Path
+
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+
+CARPETA = Path(__file__).parent  # carpeta donde está este script
 
 ORDEN_RONDAS = ["Group Stage", "Round of 32", "Round of 16",
                 "Quarter-finals", "Semi-finals", "Third-place match", "Final"]
@@ -24,9 +28,9 @@ PESOS = {"goles": 1.0, "goles_asistencias": 0.4, "asistencias": 0.6,
 PUNTOS_ARBITRO = {"Yellow Card": 1, "Red Card": 3, "VAR Review": 1, "Goal": 0.2}
 
 def cargar_datos():
-    partidos = pd.read_excel("partidosWC26.xlsx")
-    eventos = pd.read_excel("eventosWC26.xlsx")
-    jugadores = pd.read_excel("jugadoresWC2026.xlsx")
+    partidos = pd.read_excel(CARPETA / "partidosWC26.xlsx")
+    eventos = pd.read_excel(CARPETA / "eventosWC26.xlsx")
+    jugadores = pd.read_excel(CARPETA / "jugadoresWC2026.xlsx")
     return partidos, eventos, jugadores
 
 def ejercicio_1(partidos,eventos):
