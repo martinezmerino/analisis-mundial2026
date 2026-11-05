@@ -233,13 +233,22 @@ def ejercicio_5(jugadores):
     df["metrica_agregada"] = df["metrica_agregada"].round(2)
 
     # Columna a ordenar segun la eleccion
-    if eleccion == "Metrica agregada":
+    if eleccion == "Métrica agregada":
         columna, mejor_bajo = "metrica_agregada", False
         titulo_x = "Métrica agregada (puntos por 90 min)"
     else:
+        # Versión anterior:
+        # base = METRICAS[eleccion]
+        # columna, mejor_bajo = base + "_90", base in NEGATIVAS
+        # titulo_x = f"{eleccion} por 90 min"
+        # if base == "goles_concedidos":
+        #     df = df[df["posicion"] == "GK"]
         base = METRICAS[eleccion]
-        columna, mejor_bajo = base + "_90", base in NEGATIVAS
+        columna = base + "_90"
+        mejor_bajo = base == "goles_concedidos" # en tarjetas muestro a los que más reciben
         titulo_x = f"{eleccion} por 90 min"
+        if base in ["tarjetas_amarillas", "tarjetas_rojas"]:
+            titulo_x += " (más amonestados)"
         if base == "goles_concedidos":
             df = df[df["posicion"] == "GK"]
     if df.empty:
@@ -259,7 +268,6 @@ def ejercicio_5(jugadores):
                          "seleccion_nacional": "Selección", "club_jugador": "Club",
                          "minutos_jugados": "Minutos", "valor_mercado": "Valor (M€)"})
     
-    fig.update_yaxes(autorange="reversed") # el mejor arriba
     fig.update_traces(textposition="outside", cliponaxis=False) # texto del ranking fuera de la barra y sin recortar
     fig.update_layout(height=550)
     st.plotly_chart(fig)
