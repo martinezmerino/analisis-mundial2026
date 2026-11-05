@@ -110,6 +110,38 @@ def ejercicio_2(partidos,eventos):
     else:
         m3.metric("Prórroga", "—")
     st.caption("Eventos por cada 90 minutos jugados en cada periodo")
+    
+    # Gráfico comparativo por periodo: goles, amarillas y total de eventos por cada 90 minutos.
+    # Respeta el filtro de ronda, pero no el de tipo (cada barra ya es un tipo de evento concreto)
+    base = eventos.merge(partidos[["index_partido", "ronda", "prorroga"]], on="index_partido")
+    base = base[~base["tipo_evento"].str.startswith("Penalty Shootout") & base["ronda"].isin(rondas)].copy()
+    base["periodo"] = "2ª parte"   # minutos 46-90 y descuento de partidos sin prórroga
+    base.loc[base["minuto_evento"] <= 45, "periodo"] = "1ª parte"
+    base.loc[(base["minuto_evento"] > 90) & (base["prorroga"] == "SI"), "periodo"] = "Prórroga"
+
+    minutos_periodo = {"1ª parte": n_partidos * 45, "2ª parte": n_partidos * 45, "Prórroga": n_prorroga * 30}
+    series = {"Goles": base[base["tipo_evento"] == "Goal"],
+              "Tarjetas amarillas": base[base["tipo_evento"] == "Yellow Card"],
+              "Todos los eventos": base}
+    filas = []
+    for serie, datos in series.items():
+        conteo = datos["periodo"].value_counts()
+        for periodo, minutos_jugados in minutos_periodo.items():
+            if minutos_jugados > 0:   # sin prórrogas en las rondas elegidas no se dibuja esa barra
+                filas.append({"periodo": periodo, "serie": serie,
+                              "tasa": conteo.get(periodo, 0) / minutos_jugados * 90})
+    tasas = pd.DataFrame(filas)
+
+    fig = px.bar(tasas, x="periodo", y="tasa", color="serie", barmode="group", text_auto=".2f",
+                 color_discrete_map={"Goles": "#3A7D57", "Tarjetas amarillas": "#D4A02B",
+                                     "Todos los eventos": "#BFB8B0"},
+                 labels={"periodo": "", "tasa": "Por cada 90 minutos jugados", "serie": ""})
+    fig.update_traces(textposition="outside", cliponaxis=False)
+    fig.update_yaxes(visible=False)
+    fig.update_layout(separators=",.", plot_bgcolor="white", bargap=0.15,
+                      legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="center", x=0.5))
+    st.plotly_chart(fig)
+
 
 def donut(df_eventos, titulo):
     # Cuenta cuántos eventos hay de cada tipo y los dibuja en un gráfico de donut
