@@ -4,8 +4,12 @@ Bloque 4 - Complementar los datasets con información obtenida vía API.
 - API de fútbol: https://www.football-data.org/ (v4)
 - API geográfica: OpenStreetMap (Nominatim)
 
+Ejecutar con:  streamlit run bloque4_api.py
+
 El token de football-data se lee del archivo .env (ver .env.example),
 que está en el .gitignore para que nunca llegue al repositorio.
+Las respuestas de la API se guardan en Excel (caché): si esos Excel existen,
+el script funciona sin token y sin gastar llamadas.
 """
 
 import os
@@ -13,6 +17,7 @@ import os
 import pandas as pd
 import plotly.express as px
 import requests
+import streamlit as st
 from dotenv import load_dotenv
 
 # =============================================================================
@@ -112,16 +117,113 @@ def grafico_nacimientos(tabla):
 
 
 # =============================================================================
-# EJECUCIÓN (provisional: al final esto irá dentro del dashboard de Streamlit)
+# EJERCICIO 4 - JUGADORES DEL MUNDIAL EN LAS 5 GRANDES LIGAS
 # =============================================================================
 
+LIGAS = {"PD": "LaLiga", "PL": "Premier League", "BL1": "Bundesliga", "SA": "Serie A", "FL1": "Ligue 1"}
+ORDEN_LIGAS = list(LIGAS.values()) + ["Otras ligas"]
+COLORES_LIGAS = {"LaLiga": "#EF553B", "Premier League": "#636EFA", "Bundesliga": "#00CC96",
+                 "Serie A": "#AB63FA", "Ligue 1": "#FFA15A", "Otras ligas": "lightgrey"}
+ARCHIVO_LIGAS = os.path.join(CARPETA, "jugadores_5ligas_api.xlsx")
+
+# Datos de Mundiales anteriores (dados en el enunciado)
+HISTORICO = pd.DataFrame({"mundial": ["Rusia 2018", "Catar 2022"], "selecciones": [32, 32],
+                          "jugadores": [736, 831], "en_5_ligas": [385, 417]})
+
+
+def obtener_jugadores_ligas():
+    """Devuelve los jugadores de las 5 grandes ligas con su club y su liga.
+    Son 5 llamadas a la API (una por liga: cada una trae todos los equipos con sus plantillas),
+    con la misma caché en Excel que el ejercicio 3."""
+    if os.path.exists(ARCHIVO_LIGAS):
+        df = pd.read_excel(ARCHIVO_LIGAS)
+    else:
+        filas = []
+        for codigo, liga in LIGAS.items():
+            datos = llamar_api(f"/competitions/{codigo}/teams")
+            for equipo in datos["teams"]:
+                for jugador in equipo["squad"]:
+                    filas.append({
+                        "id_jugador": jugador["id"],
+                        "nombre_jugador": jugador["name"],
+                        "posicion": jugador.get("position"),
+                        "club": equipo["name"],
+                        "liga": liga,
+                    })
+        df = pd.DataFrame(filas)
+        df.to_excel(ARCHIVO_LIGAS, index=False)
+
+    # Limpieza: sin entrenadores y cada jugador una sola vez (por si aparece en dos plantillas)
+    return df[df["posicion"] != "Coach"].drop_duplicates("id_jugador")
+
+
+def asignar_liga(plantillas, jugadores_ligas):
+    """Añade a cada jugador del Mundial su club y su liga cruzando por el id de la API
+    (es el mismo id en todas las competiciones). Si no está en las 5 ligas -> 'Otras ligas'."""
+    df = plantillas.merge(jugadores_ligas[["id_jugador", "club", "liga"]], on="id_jugador", how="left")
+    df["liga"] = df["liga"].fillna("Otras ligas")
+    return df
+
+
+def grafico_evolucion(mundial):
+    """% de jugadores de las 5 grandes ligas en los Mundiales 2018, 2022 y 2026."""
+    actual = pd.DataFrame({"mundial": ["Norteamérica 2026"], "selecciones": [48], "jugadores": [len(mundial)],
+                           "en_5_ligas": [(mundial["liga"] != "Otras ligas").sum()]})
+    df = pd.concat([HISTORICO, actual])
+    df["pct"] = df["en_5_ligas"] / df["jugadores"] * 100
+    return px.bar(df, x="mundial", y="pct", text_auto=".1f", hover_data=["selecciones", "jugadores", "en_5_ligas"],
+                  color_discrete_sequence=["#636EFA"],
+                  labels={"mundial": "Mundial", "pct": "% de jugadores en las 5 grandes ligas"},
+                  title="Jugadores de las 5 grandes ligas por Mundial (2026: 48 selecciones)")
+
+
+def grafico_ligas(mundial):
+    """Número de jugadores del Mundial que juega en cada una de las 5 grandes ligas."""
+    conteo = mundial[mundial["liga"] != "Otras ligas"]["liga"].value_counts().reset_index()
+    return px.bar(conteo, x="liga", y="count", text_auto=True, color="liga", color_discrete_map=COLORES_LIGAS,
+                  labels={"liga": "Liga", "count": "Jugadores del Mundial"},
+                  title="Ligas más representadas en el Mundial 2026").update_layout(showlegend=False)
+
+
+def grafico_selecciones(mundial):
+    """Para cada selección, % de sus jugadores en cada gran liga y en otras ligas.
+    Ordenado de más a menos jugadores en las 5 grandes ligas."""
+    pct_5_ligas = (mundial["liga"] != "Otras ligas").groupby(mundial["seleccion"]).mean().sort_values()
+    return px.histogram(
+        mundial, y="seleccion", color="liga", barnorm="percent", height=1200,
+        category_orders={"seleccion": list(pct_5_ligas.index), "liga": ORDEN_LIGAS},
+        color_discrete_map=COLORES_LIGAS,
+        labels={"liga": "Liga"},
+        title="Distribución de los jugadores de cada selección por liga",
+    ).update_layout(xaxis_title="% de jugadores de la selección", yaxis_title=None)
+
+
+# =============================================================================
+# DASHBOARD (ejecutar con: streamlit run bloque4_api.py)
+# =============================================================================
+
+st.set_page_config(page_title="Bloque 4 - Mundial 2026", layout="wide")
+st.title("Bloque 4 - Mundial 2026: datos obtenidos vía API")
+
 plantillas = obtener_plantillas_mundial()
-sin_fecha = plantillas[plantillas["fecha_nacimiento"].isna()]
-print("Jugadores del Mundial 2026:", len(plantillas))
-print("Sin fecha de nacimiento en la API:", list(sin_fecha["nombre_jugador"]))
+mundial = asignar_liga(plantillas, obtener_jugadores_ligas())
 
-tabla_meses = analizar_nacimientos(plantillas)
-print("\nPor mes:\n", tabla_meses.round(1).to_string(index=False))
-print("\nPor trimestre:\n", tabla_meses.groupby("trimestre")[["pct_real", "pct_esperado"]].sum().round(1))
+tab3, tab4 = st.tabs(["Ej. 3 - Fecha de nacimiento", "Ej. 4 - 5 Grandes Ligas"])
 
-grafico_nacimientos(tabla_meses).show()  # se abre en el navegador
+with tab3:
+    tabla_meses = analizar_nacimientos(plantillas)
+    st.plotly_chart(grafico_nacimientos(tabla_meses))
+    st.write("**% de jugadores por trimestre de nacimiento**")
+    st.dataframe(tabla_meses.groupby("trimestre")[["pct_real", "pct_esperado"]].sum().round(1))
+    sin_fecha = plantillas[plantillas["fecha_nacimiento"].isna()]
+    st.caption(f"{len(plantillas)} jugadores. Sin fecha de nacimiento en la API "
+               f"(excluidos): {', '.join(sin_fecha['nombre_jugador']) or 'ninguno'}.")
+
+with tab4:
+    en_5_ligas = mundial[mundial["liga"] != "Otras ligas"]
+    col1, col2 = st.columns(2)
+    col1.metric("Jugadores del Mundial en las 5 grandes ligas", f"{len(en_5_ligas)} de {len(mundial)}")
+    col2.metric("Porcentaje", f"{len(en_5_ligas) / len(mundial):.1%}")
+    st.plotly_chart(grafico_evolucion(mundial))
+    st.plotly_chart(grafico_ligas(mundial))
+    st.plotly_chart(grafico_selecciones(mundial))
