@@ -1,0 +1,11 @@
+# Secretos (token de la API): nunca se suben al repositorio
+.env
+
+# Archivos temporales de Office (se crean al abrir un Excel)
+~$*
+
+# Enunciado del proyecto (no se versiona)
+*.pdf
+
+# Python
+__pycache__/

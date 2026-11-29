@@ -1,0 +1,20 @@
+# Librerías necesarias para ejecutar todos los scripts del proyecto.
+# Probado con Python 3.13 (pandas 3 y numpy 2.3 requieren Python 3.11 o superior).
+# "~=" admite actualizaciones menores de la versión probada, pero no un cambio de versión mayor.
+# Instalación:  pip install -r requirements.txt
+
+# Tratamiento de datos (bloques 1, 2 y 4)
+pandas~=3.0
+numpy~=2.3
+openpyxl~=3.1          # pandas lo usa para leer y escribir los Excel
+
+# Imputación por regresión (bloque 1)
+scikit-learn~=1.9
+
+# Visualización y dashboards (bloques 2 y 4)
+plotly~=6.9
+streamlit~=1.65
+
+# Consultas a las APIs (bloque 4)
+requests~=2.34
+python-dotenv~=1.2     # lee el token de la API desde el archivo .env
