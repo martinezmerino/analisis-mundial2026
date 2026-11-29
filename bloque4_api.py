@@ -13,6 +13,8 @@ el script funciona sin token y sin gastar llamadas.
 """
 
 import os
+import re
+import time
 
 import pandas as pd
 import plotly.express as px
@@ -199,6 +201,86 @@ def grafico_selecciones(mundial):
 
 
 # =============================================================================
+# EJERCICIO 6 - COORDENADAS DE LOS ESTADIOS (OpenStreetMap)
+# =============================================================================
+# La API v0.6 de OpenStreetMap sirve para editar el mapa, no para buscar lugares por nombre.
+# Para pasar de un nombre a coordenadas se usa Nominatim, el buscador oficial de OpenStreetMap.
+# Sus normas de uso: como máximo 1 petición por segundo y un User-Agent que identifique la aplicación.
+
+NOMINATIM_URL = "https://nominatim.openstreetmap.org/search"
+NOMINATIM_HEADERS = {"User-Agent": "analisis-mundial2026/1.0 (proyecto universitario)"}
+ARCHIVO_PARTIDOS = os.path.join(CARPETA, "partidosWC26.xlsx")
+ARCHIVO_ESTADIOS = os.path.join(CARPETA, "estadiosWC26.xlsx")
+ARCHIVO_COORDENADAS = os.path.join(CARPETA, "estadiosWC26_coordenadas.xlsx")
+
+
+def crear_excel_estadios(partidos):
+    """Crea el Excel de entrada: un estadio por fila, con su ciudad."""
+    estadios = partidos[["estadio", "ciudad_partido"]].drop_duplicates()
+    estadios.to_excel(ARCHIVO_ESTADIOS, index=False)
+
+
+def obtener_coordenadas(archivo_estadios):
+    """Lee un Excel con nombres de estadios (columnas 'estadio' y 'ciudad_partido'), consulta
+    Nominatim y añade las columnas 'latitud' y 'longitud'. El resultado se guarda en Excel (caché)."""
+    if os.path.exists(ARCHIVO_COORDENADAS):
+        return pd.read_excel(ARCHIVO_COORDENADAS)
+
+    estadios = pd.read_excel(archivo_estadios)
+    latitudes, longitudes = [], []
+    for _, fila in estadios.iterrows():
+        # Los nombres FIFA ("Dallas Stadium (AT&T Stadium)") no existen en el mapa:
+        # con una expresión regular se extrae el nombre real, el que va entre paréntesis
+        entre_parentesis = re.search(r"\((.+)\)", fila["estadio"])
+        nombre = entre_parentesis.group(1) if entre_parentesis else fila["estadio"]
+
+        resp = requests.get(NOMINATIM_URL, headers=NOMINATIM_HEADERS, params={
+            "q": f"{nombre}, {fila['ciudad_partido']}", "format": "json", "limit": 1})
+        resp.raise_for_status()
+        resultado = resp.json()  # lista de lugares encontrados (vacía si no hay ninguno)
+
+        latitudes.append(float(resultado[0]["lat"]) if resultado else None)   # None = no encontrado
+        longitudes.append(float(resultado[0]["lon"]) if resultado else None)
+        time.sleep(1)  # norma de Nominatim: como máximo 1 petición por segundo
+
+    estadios["latitud"] = latitudes
+    estadios["longitud"] = longitudes
+    estadios.to_excel(ARCHIVO_COORDENADAS, index=False)
+    return estadios
+
+
+# =============================================================================
+# EJERCICIO 7 - MAPA DE ESTADIOS: PARTIDOS Y GOLES
+# =============================================================================
+
+def resumen_estadios(partidos, coordenadas, ronda):
+    """Partidos jugados y goles marcados en cada estadio (en una ronda o en todas),
+    junto a sus coordenadas. Los goles son los del marcador (sin tandas de penaltis)."""
+    if ronda != "Todas":
+        partidos = partidos[partidos["ronda"] == ronda]
+    resumen = (partidos.assign(goles=partidos["marcador_local"] + partidos["marcador_visitante"])
+               .groupby("estadio")
+               .agg(partidos=("estadio", "size"), goles=("goles", "sum"))
+               .reset_index())
+    return resumen.merge(coordenadas, on="estadio")
+
+
+def mapa_estadios(resumen, ronda):
+    """Mapa de Norteamérica con una burbuja por estadio:
+    tamaño = partidos jugados, color = goles marcados."""
+    fig = px.scatter_geo(
+        resumen, lat="latitud", lon="longitud", size="partidos", color="goles",
+        scope="north america", size_max=25, color_continuous_scale="YlOrRd",
+        hover_name="estadio", hover_data={"ciudad_partido": True, "latitud": False, "longitud": False},
+        labels={"partidos": "Partidos", "goles": "Goles", "ciudad_partido": "Ciudad"},
+        title=f"Partidos y goles por estadio ({ronda})", height=600,
+    )
+    # Fronteras visibles y vista fija sobre la zona de las sedes (México, EE. UU. y sur de Canadá)
+    fig.update_geos(showcountries=True, lataxis_range=[15, 55], lonaxis_range=[-130, -65])
+    return fig
+
+
+# =============================================================================
 # DASHBOARD (ejecutar con: streamlit run bloque4_api.py)
 # =============================================================================
 
@@ -208,7 +290,8 @@ st.title("Bloque 4 - Mundial 2026: datos obtenidos vía API")
 plantillas = obtener_plantillas_mundial()
 mundial = asignar_liga(plantillas, obtener_jugadores_ligas())
 
-tab3, tab4 = st.tabs(["Ej. 3 - Fecha de nacimiento", "Ej. 4 - 5 Grandes Ligas"])
+tab3, tab4, tab7 = st.tabs(["Ej. 3 - Fecha de nacimiento", "Ej. 4 - 5 Grandes Ligas",
+                            "Ej. 6 y 7 - Estadios"])
 
 with tab3:
     tabla_meses = analizar_nacimientos(plantillas)
@@ -227,3 +310,16 @@ with tab4:
     st.plotly_chart(grafico_evolucion(mundial))
     st.plotly_chart(grafico_ligas(mundial))
     st.plotly_chart(grafico_selecciones(mundial))
+
+with tab7:
+    partidos = pd.read_excel(ARCHIVO_PARTIDOS)
+    if not os.path.exists(ARCHIVO_ESTADIOS):
+        crear_excel_estadios(partidos)
+    coordenadas = obtener_coordenadas(ARCHIVO_ESTADIOS)
+
+    # Rondas en el orden en que se jugaron (el de los partidos), para que sirva con otros torneos
+    ronda = st.selectbox("Ronda", ["Todas"] + list(partidos["ronda"].unique()))
+    st.plotly_chart(mapa_estadios(resumen_estadios(partidos, coordenadas, ronda), ronda))
+
+    with st.expander("Coordenadas de los estadios obtenidas de OpenStreetMap (ej. 6)"):
+        st.dataframe(coordenadas, hide_index=True)
