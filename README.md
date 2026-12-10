@@ -101,6 +101,21 @@ Para volver a descargar los datos:
   Los jugadores del Mundial y los de las ligas se cruzan por el identificador de la API, que es el mismo en todas las competiciones.
 - **OpenStreetMap: Nominatim.** La API v0.6 de OpenStreetMap sirve para editar el mapa y no busca lugares por nombre. Para pasar del nombre de un estadio a sus coordenadas se usa Nominatim, el buscador oficial de OpenStreetMap. Se respetan sus normas de uso: como máximo 1 petición por segundo y un `User-Agent` que identifica la aplicación. Los nombres FIFA de los estadios (por ejemplo "Dallas Stadium (AT&T Stadium)") no existen en el mapa, así que con una expresión regular se extrae el nombre real, el que va entre paréntesis.
 
+#### Conclusiones del Bloque 4
+
+**Ej. 3: fecha de nacimiento**
+
+- *Representatividad:* hay fecha para 1.247 de 1.248 jugadores, así que la muestra es prácticamente completa.
+- *Resultado:* el 28,8 % nació en el primer trimestre (24,7 % esperado) y solo el 20,4 % en el cuarto (25,2 % esperado). La diferencia es significativa (χ², p ≈ 0,0001).
+- *Conclusión:* se confirma el **efecto de la edad relativa**. En categorías inferiores, los nacidos a principios de año son más maduros físicamente, se les selecciona más y esa ventaja llega hasta la élite.
+
+**Ej. 4: 5 grandes ligas**
+
+- *Representatividad:* los datos de las ligas están completos (96 clubes con plantillas completas), pero son de la temporada actual (2026-27). Por eso miden dónde juegan *hoy* los mundialistas, no dónde jugaban durante el Mundial.
+- *Ligas:* 463 de 1.248 jugadores (37,1 %) juegan en las 5 grandes ligas. Por número de jugadores, el orden es Premier League (161), Bundesliga (91), Serie A (77), LaLiga (73) y Ligue 1 (61).
+- *Selecciones:* la desigualdad es enorme. España (96 %), Francia, Alemania e Inglaterra (92 %) tienen casi toda su plantilla en estas ligas, mientras que Catar, Irán, Irak, Sudáfrica, Panamá y Curazao no tienen ningún jugador.
+- *Impacto de la ampliación:* el número absoluto de jugadores de las 5 grandes ligas sube (385 → 417 → 463), pero su proporción cae del 52,3 % (2018) y el 50,2 % (2022) al 37,1 %. Las 16 selecciones nuevas juegan sobre todo en otras ligas y diluyen su peso.
+
 ## Flujo de trabajo con Git
 
 Cada bloque se ha desarrollado en su propia rama (`bloque1`, `bloque2`, `bloque3`, `bloque4`), con commits por ejercicio. Al terminar cada bloque, su rama se ha integrado en `main` con un merge.
